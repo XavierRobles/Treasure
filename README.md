@@ -1,6 +1,6 @@
 # Treasure <img width="60" height="60" alt="cofre" src="https://github.com/user-attachments/assets/397760bf-2181-40d5-b9db-a3e67a5f5c11" />
 
-**Version:** 1.1.6\
+**Version:** 1.1.7\
 **Author:** Waky  
 **License:** GNU General Public License v3  
 **Link:** <https://github.com/XavierRobles/treasure>
@@ -38,6 +38,20 @@ When enabled, Treasure replaces the game's combat chat with condensed, easier-to
 Turning the Combat Log off immediately restores the original game combat chat. Everything runs locally on your PC: no combat messages or settings are ever sent to the server.
 
 ## 📌 Changelog
+### v1.1.7 (English)
+
+- Avatars now show the correct move when readying **Shining Ruby**, **Spring Water**, **Aerial Armor** and **Earthen Ward**.
+- Wyvern breaths are now shown correctly when readied, including pets belonging to other players. For example, **Healing Breath** no longer appears as **Flame Breath**.
+- Learning alerts now use a generic **Learned:** message, and the notification setting no longer refers specifically to Blue Magic.
+- Dynamis currency now follows the game's order: **Tukuku, Ordelle, Byne**, including the currency summary, manual currency and split tables.
+
+### v1.1.7 (Español)
+
+- Los avatares muestran ahora el movimiento correcto al preparar **Shining Ruby**, **Spring Water**, **Aerial Armor** y **Earthen Ward**.
+- Los breaths del wyvern se muestran ahora correctamente al prepararlos, también en las mascotas de otros jugadores. Por ejemplo, **Healing Breath** ya no aparece como **Flame Breath**.
+- Los avisos de aprendizaje utilizan ahora el mensaje genérico **Learned:**, y la opción de notificaciones ya no hace referencia específica a Blue Magic.
+- Las monedas de Dynamis siguen ahora el orden del juego: **Tukuku, Ordelle, Byne**, también en el resumen, la moneda manual y las tablas de reparto.
+
 ### v1.1.6 (English)
 
 - **Weapon Bash** and **Shield Bash** are now displayed correctly instead of appearing as weapon skills.

@@ -68,6 +68,19 @@ function dynamis.render(ctx)
     local to_units = ctx.to_units
     local base_cur = ctx.base_cur
     local display_cur = ctx.display_cur
+    local currency_order = { Whiteshell = 1, Bronzepiece = 2, ['Byne Bill'] = 3 }
+    local function currency_keys(values)
+        local result = keys(values)
+        table.sort(result, function(a, b)
+            local rank_a = currency_order[base_cur(a)] or 4
+            local rank_b = currency_order[base_cur(b)] or 4
+            if rank_a ~= rank_b then
+                return rank_a < rank_b
+            end
+            return a < b
+        end)
+        return result
+    end
     local is_valid_player_name = ctx.is_valid_player_name
     local default_event_minutes = ctx.default_event_minutes
     local fmt_n = ctx.fmt_n
@@ -164,7 +177,7 @@ local tab_bar_id = ui.compact and '##edtabs_compact' or '##edtabs_dynamis_full'
                         end
                     end
 
-                    for _, base in ipairs(keys(agg)) do
+                    for _, base in ipairs(currency_keys(agg)) do
                         total_units = total_units + (agg[base] or 0)
                     end
 
@@ -173,7 +186,7 @@ local tab_bar_id = ui.compact and '##edtabs_compact' or '##edtabs_dynamis_full'
                         imgui.TableSetupColumn('Total units')
                         imgui.TableHeadersRow()
 
-                        for _, base in ipairs(keys(agg)) do
+                        for _, base in ipairs(currency_keys(agg)) do
                             imgui.TableNextRow()
                             imgui.TableSetColumnIndex(0)
                             imgui.TextColored(C.CUR, display_cur(base))
@@ -211,7 +224,7 @@ local tab_bar_id = ui.compact and '##edtabs_compact' or '##edtabs_dynamis_full'
                         end
                     end
                 end
-                for _, cur in ipairs(keys(sess.drops.currency_total or {})) do
+                for _, cur in ipairs(currency_keys(sess.drops.currency_total or {})) do
                     if is_cur(cur) and dynamis_item_ok(cur) then
                         local qty = sess.drops.currency_total[cur] or 0
                         local lst = lost[cur] or 0
@@ -957,7 +970,7 @@ local tab_bar_id = ui.compact and '##edtabs_compact' or '##edtabs_dynamis_full'
                             end
                         end
 
-                        local bases_known = { 'Bronzepiece', 'Whiteshell', 'Byne Bill' }
+                        local bases_known = { 'Whiteshell', 'Bronzepiece', 'Byne Bill' }
 
                         if imgui.BeginTable('tbl_manual_currency', 4, TF_BORDER) then
                             imgui.TableSetupColumn('Currency')
@@ -1025,7 +1038,7 @@ local tab_bar_id = ui.compact and '##edtabs_compact' or '##edtabs_dynamis_full'
                         end
                     end
 
-                    local bases = keys(agg)
+                    local bases = currency_keys(agg)
 
 
                     local total_weight = 0

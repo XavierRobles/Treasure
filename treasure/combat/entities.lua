@@ -196,22 +196,14 @@ function entities.resolve_event(event)
     actor.owner_name = owner_names[actor_id] or actor.owner_name
     event.actor = actor
 
-    -- Category 7 is shared by monster readying packets and pet readying
-    -- packets. Its numeric id belongs to a different resource table for pets;
-    -- resolving it as a monster skill turns Healing Breath III into Flame
-    -- Breath (and Remove Poison into Poison Breath).
+    -- Pet readies use message 326 with an ability id; 43 is a monster skill.
     local action = event.action or {}
-    if action.category == 'monster_ability_ready' and actor.owner_name then
-        local ok, ability = pcall(function()
-            return AshitaCore:GetResourceManager():GetAbilityById(
-                    (tonumber(action.id) or 0) + 512)
-        end)
-        local pet_action_name = ok and resource_name(ability) or nil
-        if pet_action_name then
-            action.category = 'pet_ability_ready'
-            action.name = pet_action_name
-            event.action = action
-        end
+    local first_target = event.targets and event.targets[1]
+    if action.category == 'monster_ability_ready'
+            and tonumber(first_target and first_target.message_id) == 326 then
+        action.category = 'pet_ability_ready'
+        action.name = entities.action_name(event)
+        event.action = action
     end
 
     for _, target in ipairs(event.targets or {}) do

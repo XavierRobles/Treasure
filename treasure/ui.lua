@@ -2253,12 +2253,12 @@ local function draw_settings_panel(cfg, C, event_id, section)
             imgui.Separator()
             imgui.TextUnformatted('Notifications')
             local blue_learn_alert = { cfg.blue_magic_learn_alert ~= false }
-            if imgui.Checkbox('Notify when Blue Magic is learned', blue_learn_alert) then
+            if imgui.Checkbox('Notify when something new is learned', blue_learn_alert) then
                 cfg.blue_magic_learn_alert = blue_learn_alert[1]
                 changed = true
             end
             draw_hover_tooltip(
-                    'Shows the learned spell in chat and plays sound/Learned.wav.')
+                    'Shows what you learned in chat and plays sound/Learned.wav.')
             local blue_learn_volume = {
                 math.max(0, math.min(100, tonumber(cfg.blue_magic_learn_volume) or 100))
             }

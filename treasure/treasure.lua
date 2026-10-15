@@ -10,7 +10,7 @@
 addon = addon or {}
 addon.name = 'Treasure'
 addon.author = 'Waky'
-addon.version = '1.1.6'
+addon.version = '1.1.7'
 
 require('common')
 -- Refresh changed modules during addon reloads.
@@ -1217,7 +1217,7 @@ local function emit_blue_magic_learned(spell_id, fallback_name)
     last_blue_magic_alert.timestamp = now
 
     print(chat.header('Treasure'):append(chat.success(
-            'Learned new Blue Magic spell: ' .. spell_name)))
+            'Learned: ' .. spell_name)))
     sound_volume.play(addon.path .. '\\sound\\Learned.wav',
             cfg and cfg.blue_magic_learn_volume or 100)
 end
