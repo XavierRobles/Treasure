@@ -7,6 +7,7 @@ local core = require('core')
 local store = require('store')
 local chatutil = require('chatutil')
 local timeutil = require('timeutil')
+local bytes = require('bytes')
 
 local limbus = {
     id = 'limbus',
@@ -1043,29 +1044,8 @@ local function packet_blob(pkt)
     return blob
 end
 
-local function rd_u16le(data, ofs)
-    if type(data) ~= 'string' then
-        return nil
-    end
-    local i = (tonumber(ofs) or 0) + 1
-    local b1, b2 = data:byte(i, i + 1)
-    if not b2 then
-        return nil
-    end
-    return b1 + (b2 * 256)
-end
-
-local function rd_u32le(data, ofs)
-    if type(data) ~= 'string' then
-        return nil
-    end
-    local i = (tonumber(ofs) or 0) + 1
-    local b1, b2, b3, b4 = data:byte(i, i + 3)
-    if not b4 then
-        return nil
-    end
-    return b1 + (b2 * 256) + (b3 * 65536) + (b4 * 16777216)
-end
+local rd_u16le = bytes.u16le
+local rd_u32le = bytes.u32le
 
 local function mark_transition_pending(sess, menu_id, zone_id)
     if not sess then
@@ -1701,7 +1681,13 @@ function limbus.on_tick(sess, now_tick)
     if not sess or not sess.is_event then
         return
     end
-    ensure_run_markers(sess)
+    if sess.limbus_transition_pending == true then
+        local at = tonumber(sess.limbus_transition_pending_at) or 0
+        if (at <= 0) or ((os.time() - at) > TRANSITION_CONFIRM_SECONDS) then
+            sess.limbus_transition_pending = false
+            sess.limbus_transition_pending_at = nil
+        end
+    end
     scan_central_gunpod(sess, now_tick)
     scan_sw_day_element(sess, now_tick)
 end

@@ -49,6 +49,7 @@ local CHAT_COLOR_ROWS = {
     { 'healing', 'Healing / recovery', 'Color used for healing and recovered HP.' },
     { 'mp', 'MP recovered', 'Color used when a character recovers MP.' },
     { 'action', 'Actions, casting and verbs', 'Color used for abilities and verbs such as casting, readying and gains.' },
+    { 'item', 'Item names', 'Color used for the name of an item being used or prepared.' },
     { 'critical', 'Critical hits', 'Color used to make critical damage stand out.' },
     { 'status', 'Status effects and rolls', 'Color used for buffs, debuffs, resisted effects and rolls.' },
     { 'decoration_actor', 'Actor delimiters', 'Optional color for delimiters around actors.' },
@@ -210,6 +211,14 @@ local function draw_preview(cfg)
         imgui.TextColored(preview('healing', cfg.colors.healing), ': +184 HP')
         imgui.SameLine(0, 4)
         imgui.TextColored(preview('mp', cfg.colors.mp), '/ +50 MP')
+
+        draw_decorated('actor', 'Waky', preview('p1', cfg.colors.self))
+        imgui.SameLine(0, 0)
+        imgui.TextUnformatted(': ')
+        imgui.SameLine(0, 0)
+        draw_decorated('action', 'Potion', preview('item', { 1, 1, 1, 1 }))
+        imgui.SameLine(0, 0)
+        imgui.TextUnformatted(': used')
 
         imgui.TextColored(preview('status', cfg.colors.status), 'Haste')
         imgui.SameLine(0, 4)

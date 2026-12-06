@@ -70,6 +70,7 @@ local DEFAULTS = {
         healing = { enabled = true, index = 2 },
         mp = { enabled = true, index = 71 },
         action = { enabled = true, index = 69 },
+        item = { enabled = true, index = 2 },
         critical = { enabled = true, index = 8 },
         status = { enabled = true, index = 81 },
         decoration_actor = { enabled = false, index = 1 },

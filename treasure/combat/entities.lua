@@ -60,9 +60,12 @@ local function mark(id, name, relation, party_slot, owner_name)
     owner_names[id] = clean_name(owner_name) or owner_names[id]
 end
 
+-- Reused entity indices can have stale names.
+local DYNAMIC_INDEX_START = 0x700
+
 local function resolve_direct(id)
     id = tonumber(id) or 0
-    if id == 0 or names[id] then return end
+    if id == 0 or (names[id] and (id % 0x1000) < DYNAMIC_INDEX_START) then return end
     local entity = get_entity(id % 0x1000)
     if entity and tonumber(entity.ServerId) == id then
         mark(id, entity.Name, relations[id] or entity_relation(entity))

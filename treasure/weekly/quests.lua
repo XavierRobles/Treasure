@@ -192,35 +192,12 @@ local debounce_map = {}
 local ui_messages = {}
 local pending_handin = {}
 
-local function serialize(value, indent)
-    indent = indent or 0
-    local t = type(value)
-    if t == 'nil' then return 'nil' end
-    if t == 'number' or t == 'boolean' then return tostring(value) end
-    if t == 'string' then return string.format('%q', value) end
-    if t ~= 'table' then return 'nil' end
-    local pad = string.rep(' ', indent)
-    local child = string.rep(' ', indent + 4)
-    local parts = { '{' }
-    for k, v in pairs(value) do
-        local key
-        if type(k) == 'string' and k:match('^[%a_][%w_]*$') then
-            key = k
-        else
-            key = '[' .. serialize(k, 0) .. ']'
-        end
-        parts[#parts + 1] = ('\n%s%s = %s,'):format(child, key, serialize(v, indent + 4))
-    end
-    parts[#parts + 1] = '\n' .. pad .. '}'
-    return table.concat(parts)
-end
-
 local function load_table(path)
     return persist.load_table(path)
 end
 
 local function save_table(path, data)
-    return persist.write_atomic(path, 'return ' .. serialize(data, 0) .. '\n')
+    return persist.write_atomic(path, 'return ' .. persist.serialize(data, 0) .. '\n')
 end
 
 local function default_quest_state()

@@ -149,15 +149,14 @@ function combat.emit(event)
     if type(event) ~= 'table' then
         return false
     end
-    local canonical = clone(event)
     sequence = sequence + 1
-    canonical.schema_version = tonumber(canonical.schema_version) or 1
-    canonical.sequence = tonumber(canonical.sequence) or sequence
-    canonical.timestamp = tonumber(canonical.timestamp) or os.clock()
-
     local delivered = false
     for _, callback in pairs(subscribers) do
-        local ok = pcall(callback, clone(canonical))
+        local copy = clone(event)
+        copy.schema_version = tonumber(copy.schema_version) or 1
+        copy.sequence = tonumber(copy.sequence) or sequence
+        copy.timestamp = tonumber(copy.timestamp) or os.clock()
+        local ok = pcall(callback, copy)
         delivered = ok or delivered
     end
     return delivered

@@ -15,17 +15,23 @@ if not ashita.fs.exists(root) then
 end
 
 local SAVE_MIN_INTERVAL = 0.5
-local LIST_CACHE_TTL = 2.0
+-- The TTL covers changes made outside the addon.
+local LIST_CACHE_TTL = 30.0
 
 local save_gate = setmetatable({}, { __mode = 'k' })
+local pending_save = setmetatable({}, { __mode = 'k' })
 local list_cache = {
     at = 0,
     files = nil,
+    sorted_from = nil,
+    filtered = {},
 }
 
 local function invalidate_list_cache()
     list_cache.at = 0
     list_cache.files = nil
+    list_cache.sorted_from = nil
+    list_cache.filtered = {}
 end
 
 local zone_tag = {
@@ -155,26 +161,33 @@ local function parse_filename_meta(filename)
 end
 
 local function scan_session_files()
-    local files = {}
-    local sep = package.config:sub(1, 1)
-    local cmd
-
-    if sep == '\\' then
-        cmd = 'dir /b "' .. root:gsub('/', '\\') .. '"'
-    else
-        cmd = 'ls -1 "' .. root .. '"'
+    local now = timeutil.now()
+    if list_cache.files and (now - (list_cache.at or 0) <= LIST_CACHE_TTL) then
+        return list_cache.files
     end
 
-    local p = io.popen(cmd)
-    if p then
-        for line in p:lines() do
-            if line:match('%.lua$') then
-                files[#files + 1] = line
+    local files = {}
+    local ok, names = pcall(ashita.fs.get_dir, root, '.*\\.lua', true)
+    if ok and type(names) == 'table' then
+        for _, name in ipairs(names) do
+            if type(name) == 'string' and name:match('%.lua$') then
+                files[#files + 1] = name
             end
         end
-        p:close()
+    elseif not ok then
+        local p = io.popen('dir /b "' .. root:gsub('/', '\\') .. '"')
+        if p then
+            for line in p:lines() do
+                if line:match('%.lua$') then
+                    files[#files + 1] = line
+                end
+            end
+            p:close()
+        end
     end
 
+    list_cache.files = files
+    list_cache.at = now
     return files
 end
 
@@ -233,37 +246,41 @@ local function matching_run_files(event_id, zid, pname, day)
     return out
 end
 
-local function dump(tbl, ind, seen)
-    ind = ind or ''
-    seen = seen or {}
+local function dump_into(out, tbl, ind, seen)
     if seen[tbl] then
         error('cannot serialize cyclic session table')
     end
     seen[tbl] = true
-    local out = '{\n'
+    out[#out + 1] = '{\n'
     for k, v in pairs(tbl) do
         if k ~= 'pool_live' and type(v) ~= 'function' then
             if type(k) == 'number' then
-                out = out .. ind .. '  [' .. k .. '] = '
+                out[#out + 1] = ind .. '  [' .. k .. '] = '
             elseif type(k) == 'string' then
-                out = out .. ind .. '  [' .. string.format('%q', k) .. '] = '
+                out[#out + 1] = ind .. '  [' .. string.format('%q', k) .. '] = '
             else
                 error('unsupported session key type: ' .. type(k))
             end
             if type(v) == 'table' then
-                out = out .. dump(v, ind .. '  ', seen)
+                dump_into(out, v, ind .. '  ', seen)
             elseif type(v) == 'string' then
-                out = out .. string.format('%q', v)
+                out[#out + 1] = string.format('%q', v)
             elseif type(v) == 'number' or type(v) == 'boolean' or type(v) == 'nil' then
-                out = out .. tostring(v)
+                out[#out + 1] = tostring(v)
             else
                 error('unsupported session value type: ' .. type(v))
             end
-            out = out .. ',\n'
+            out[#out + 1] = ',\n'
         end
     end
     seen[tbl] = nil
-    return out .. ind .. '}'
+    out[#out + 1] = ind .. '}'
+end
+
+local function dump(tbl)
+    local out = {}
+    dump_into(out, tbl, '', {})
+    return table.concat(out)
 end
 
 -- Saves a session table to disk.
@@ -293,6 +310,7 @@ function store.save(sess, opts)
     local now = timeutil.now()
     local last = save_gate[sess] or 0
     if (not force) and ((now - last) < min_interval) then
+        pending_save[sess] = { min_interval = min_interval, event_id = event_id_opt }
         return true
     end
 
@@ -307,7 +325,7 @@ function store.save(sess, opts)
         pname = current_pname or sess.player_name
     end
     pname = pname or 'UNKNOWN'
-    if not pname or pname == "UNKNOWN" then
+    if not pname or pname == '' or pname == "UNKNOWN" then
         -- print("[Treasure][store] Session not saved: player name is UNKNOWN")
         return false
     end
@@ -363,6 +381,7 @@ function store.save(sess, opts)
     end
 
     save_gate[sess] = now
+    pending_save[sess] = nil
     -- Updating an existing session does not change the directory contents.
     -- Keep the history list cache unless this save introduced a new file.
     if filename_was_new then
@@ -372,11 +391,27 @@ function store.save(sess, opts)
     return true
 end
 
+function store.flush_pending()
+    local now = timeutil.now()
+    local due = nil
+    for sess, opts in pairs(pending_save) do
+        if (now - (save_gate[sess] or 0)) >= (tonumber(opts.min_interval) or SAVE_MIN_INTERVAL) then
+            due = due or {}
+            due[#due + 1] = sess
+        end
+    end
+    for _, sess in ipairs(due or {}) do
+        local opts = pending_save[sess]
+        pending_save[sess] = nil
+        store.save(sess, opts)
+    end
+end
+
 
 function store.load(zid, opts)
     local ent = GetPlayerEntity()
     local pname = (ent and ent.Name)
-    if not pname or pname == "UNKNOWN" then
+    if not pname or pname == '' or pname == "UNKNOWN" then
         -- print("[Treasure][store] Session not loaded: player name is UNKNOWN")
         return nil
     end
@@ -457,28 +492,18 @@ function store.list_sessions(opts)
         filter_event = normalize_event_id(opts.event_id)
     end
 
-    local now = timeutil.now()
-    if list_cache.files and (now - (list_cache.at or 0) <= LIST_CACHE_TTL) then
-        local copy = {}
-        local want_prefix = filter_event and (event_prefix(filter_event) .. ' - ') or nil
-        for i = 1, #list_cache.files do
-            local n = list_cache.files[i]
-            if (not want_prefix) or (n:sub(1, #want_prefix) == want_prefix) then
-                copy[#copy + 1] = n
-            end
-        end
-        return copy
+    -- Callers must treat the cached list as read-only.
+    local raw_files = scan_session_files()
+    if list_cache.sorted_from ~= raw_files then
+        list_cache.sorted_from = raw_files
+        list_cache.filtered = {}
+    end
+    local cache_key = filter_event or ''
+    if list_cache.filtered[cache_key] then
+        return list_cache.filtered[cache_key]
     end
 
     local items = {}
-    local sep = package.config:sub(1, 1)
-    local cmd
-
-    if sep == '\\' then
-        cmd = 'dir /b "' .. root:gsub('/', '\\') .. '"'
-    else
-        cmd = 'ls -1 "' .. root .. '"'
-    end
 
     local function date_key(fname)
         local y, m, d = fname:match('%s%-%s(%d%d%d%d)%-(%d%d)%-(%d%d)%s%-%s')
@@ -493,14 +518,8 @@ function store.list_sessions(opts)
         return (meta and tonumber(meta.run_index)) or 1
     end
 
-    local p = io.popen(cmd)
-    if p then
-        for line in p:lines() do
-            if line:match('%.lua$') then
-                items[#items + 1] = { name = line, key = date_key(line), run = run_key(line) }
-            end
-        end
-        p:close()
+    for _, line in ipairs(raw_files) do
+        items[#items + 1] = { name = line, key = date_key(line), run = run_key(line) }
     end
 
     table.sort(items, function(a, b)
@@ -513,29 +532,15 @@ function store.list_sessions(opts)
         return a.name < b.name
     end)
 
-    local files = {}
-    for i = 1, #items do
-        files[#files + 1] = items[i].name
-    end
-
-    list_cache.files = {}
-    for i = 1, #files do
-        list_cache.files[i] = files[i]
-    end
-    list_cache.at = now
-
-    if not filter_event then
-        return files
-    end
-
     local out = {}
-    local want_prefix = event_prefix(filter_event) .. ' - '
-    for i = 1, #files do
-        local n = files[i]
-        if n:sub(1, #want_prefix) == want_prefix then
+    local want_prefix = filter_event and (event_prefix(filter_event) .. ' - ') or nil
+    for i = 1, #items do
+        local n = items[i].name
+        if (not want_prefix) or n:sub(1, #want_prefix) == want_prefix then
             out[#out + 1] = n
         end
     end
+    list_cache.filtered[cache_key] = out
     return out
 end
 

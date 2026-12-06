@@ -1,4 +1,5 @@
 local decoder = {}
+local bit = require('bit')
 
 local function new_reader(data)
     return {
@@ -13,18 +14,19 @@ local function read_bits(reader, count)
         return nil
     end
     local value = 0
-    local weight = 1
-    for _ = 1, count do
-        local byte_index = math.floor(reader.bit / 8) + 1
-        local bit_index = reader.bit % 8
-        local byte = string.byte(reader.data, byte_index)
+    local done = 0
+    while done < count do
+        local pos = reader.bit
+        local byte = string.byte(reader.data, bit.rshift(pos, 3) + 1)
         if byte == nil then
             return nil
         end
-        local bit_value = math.floor(byte / (2 ^ bit_index)) % 2
-        value = value + (bit_value * weight)
-        weight = weight * 2
-        reader.bit = reader.bit + 1
+        local offset = bit.band(pos, 7)
+        local take = math.min(8 - offset, count - done)
+        local chunk = bit.band(bit.rshift(byte, offset), bit.lshift(1, take) - 1)
+        value = value + chunk * (2 ^ done)
+        done = done + take
+        reader.bit = pos + take
     end
     return value
 end
@@ -99,14 +101,17 @@ function decoder.suppress_messages(data, action, should_suppress)
             if allow_main and result._message_bit and not clear_bits(bytes, result._message_bit, 10) then
                 return nil, 'modified action packet is shorter than the original'
             end
-            if result.additional_effect and result.additional_effect._message_bit then
+            -- Skip message 0 to keep target indices aligned with event.from_action.
+            if result.additional_effect and result.additional_effect._message_bit
+                    and result.additional_effect.message_id ~= 0 then
                 local allow_additional = should_suppress == nil
                         or should_suppress(result.additional_effect.message_id, 'additional', result.additional_effect)
                 if allow_additional and not clear_bits(bytes, result.additional_effect._message_bit, 10) then
                     return nil, 'modified action packet is shorter than the original'
                 end
             end
-            if result.spike_effect and result.spike_effect._message_bit then
+            if result.spike_effect and result.spike_effect._message_bit
+                    and result.spike_effect.message_id ~= 0 then
                 local allow_spike = should_suppress == nil
                         or should_suppress(result.spike_effect.message_id, 'spike', result.spike_effect)
                 if allow_spike and not clear_bits(bytes, result.spike_effect._message_bit, 10) then

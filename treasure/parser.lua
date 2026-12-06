@@ -5,6 +5,7 @@ local core = require('core')
 local store = require('store')
 local timeutil = require('timeutil')
 local chatutil = require('chatutil')
+local currency = require('currency')
 local parser = {}
 
 ------------------------ sesión
@@ -18,7 +19,6 @@ function parser.new_session(zid, opts)
         zone_id = zid,
         start_time = now,
         drops = core.new_drop_state(),
-        paused = nil,
         management = {},
     }
 
@@ -56,16 +56,6 @@ end
 
 local function add(tbl, key, qty)
     tbl[key] = (tbl[key] or 0) + qty
-end
-
-local function is_cur(i)
-    i = (i or ''):lower()
-    return i:find('bronzepiece')
-            or i:find('whiteshell')
-            or i:find('bill')
-            or i:find('jadeshell')
-            or i:find('silverpiece')
-            or i:find('ancient beastcoin', 1, true)
 end
 
 local STEAL_CURRENCIES = {
@@ -417,7 +407,7 @@ local function handle(line, s)
             return
         end
 
-        if is_cur(item) then
+        if currency.is_cur(item) then
             -- divisa
             add(s.drops.currency_total, item, qty)
             s.drops.by_player[player] = s.drops.by_player[player] or {}

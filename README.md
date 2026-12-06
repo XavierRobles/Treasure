@@ -1,6 +1,6 @@
 # Treasure <img width="60" height="60" alt="cofre" src="https://github.com/user-attachments/assets/397760bf-2181-40d5-b9db-a3e67a5f5c11" />
 
-**Version:** 1.1.7\
+**Version:** 1.1.8\
 **Author:** Waky  
 **License:** GNU General Public License v3  
 **Link:** <https://github.com/XavierRobles/treasure>
@@ -38,6 +38,22 @@ When enabled, Treasure replaces the game's combat chat with condensed, easier-to
 Turning the Combat Log off immediately restores the original game combat chat. Everything runs locally on your PC: no combat messages or settings are ever sent to the server.
 
 ## 📌 Changelog
+### v1.1.8 (English)
+
+- Item names now appear in light green in the **Combat Log** when an item is prepared or used. You can change or turn off the color under **Colors → Item names**.
+- The **Combat Log** now shows **prepares** when a player starts using an item. Improved pet name accuracy and fixed cases where the wrong target's combat message could be hidden.
+- Improved performance in busy combat, during Limbus runs and when browsing saved sessions or resizing the window and its columns.
+- Treasure now saves session updates that arrive in quick succession, so several drops close together are saved reliably.
+- Limbus groups different spellings of **Ancient Beastcoin** under one name. Dynamis recognizes **Byne Bills** without counting other items with “bill” in the name as currency.
+
+### v1.1.8 (Español)
+
+- Los nombres de los objetos aparecen ahora en verde claro en el **Combat Log** al prepararlos o usarlos. Puedes cambiar o desactivar el color en **Colors → Item names**.
+- El **Combat Log** muestra ahora **prepares** cuando un jugador empieza a usar un objeto. Mejorada la identificación de mascotas y corregidos casos en los que podía ocultarse el mensaje de combate de otro objetivo.
+- Mejorado el rendimiento en combates con mucha actividad, durante las runs de Limbus y al consultar sesiones guardadas o cambiar el tamaño de la ventana y sus columnas.
+- Treasure guarda ahora las actualizaciones de sesión que llegan muy seguidas, incluso cuando caen varios objetos en poco tiempo.
+- Limbus agrupa las variantes del nombre de **Ancient Beastcoin** en una sola entrada. Dynamis reconoce los **Byne Bills** sin contar como moneda otros objetos que tengan «bill» en el nombre.
+
 ### v1.1.7 (English)
 
 - Avatars now show the correct move when readying **Shining Ruby**, **Spring Water**, **Aerial Armor** and **Earthen Ward**.

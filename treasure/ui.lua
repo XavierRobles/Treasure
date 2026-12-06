@@ -101,11 +101,11 @@ local GATE_ICONS = {
 local ICON_TINT_WHITE = { 1.0, 1.0, 1.0, 1.0 }
 
 -- libs ----------------------------------------------------------
-local SETTINGS_OK, settings = pcall(require, 'settings')   -- settings.lua
 local THEMES_OK, ADDON_THEMES = pcall(require, 'ev_themes')  -- palette file
 local store = require('store')
 local timeutil = require('timeutil')
 local persistence = require('persist')
+local currency = require('currency')
 local event_router = require('ui_event_router')
 local ui_weekly = require('ui_weekly')
 local ui_combat = require('ui_combat')
@@ -116,31 +116,6 @@ local sound_volume = require('sound_volume')
 --------------------------------------------------------------------
 -- instant-save helper
 --------------------------------------------------------------------
--- Serializar
-local function _dump(tbl, ind)
-    ind = ind or ''
-    local out = '{\n'
-    for k, v in pairs(tbl) do
-        -- No serializar claves internas ni funciones
-        if not (type(k) == 'string' and k:sub(1, 1) == '_') and type(v) ~= 'function' then
-            if type(k) == 'number' then
-                out = out .. ind .. '  [' .. k .. '] = '
-            else
-                out = out .. ind .. '  [' .. string.format('%q', k) .. '] = '
-            end
-            if type(v) == 'table' then
-                out = out .. _dump(v, ind .. '  ')
-            elseif type(v) == 'string' then
-                out = out .. string.format('%q', v)
-            else
-                out = out .. tostring(v)
-            end
-            out = out .. ',\n'
-        end
-    end
-    return out .. ind .. '}'
-end
-
 local function _save_config_file(cfg)
     local path = cfg and cfg._config_file
     if not path or path == '' then
@@ -154,46 +129,30 @@ local function _save_config_file(cfg)
             end
         end)
     end
-    persistence.write_atomic(path, 'return ' .. _dump(cfg) .. '\n')
+    persistence.write_atomic(path, 'return ' .. persistence.dump_cfg(cfg) .. '\n')
 end
 
 local function persist(cfg)
-    if cfg then
-        if cfg._config_file then
-            pcall(_save_config_file, cfg)
-        end
-        return
+    if cfg and cfg._config_file then
+        pcall(_save_config_file, cfg)
     end
-    if SETTINGS_OK and settings and settings.save then
-        if not pcall(settings.save) then
-            pcall(settings.save, cfg)
-        end
-        return
-    end
-    local core = rawget(_G, 'AshitaCore')
-    if core then
-        local ok, mgr = pcall(function()
-            return core:GetSettingsManager()
-        end)
-        if ok and mgr then
-            if mgr.SaveSettings then
-                pcall(function()
-                    mgr:SaveSettings()
-                end);
-                return
-            elseif mgr.Save then
-                pcall(function()
-                    mgr:Save()
-                end);
-                return
-            end
-        end
-    end
-    local gs = rawget(_G, 'gSettings');
-    if gs and gs.Save then
-        pcall(function()
-            gs:Save()
-        end)
+end
+
+-- Wait until the user finishes adjusting the setting before saving.
+local PERSIST_DELAY = 1.0
+local persist_later_cfg = nil
+local persist_later_at = 0
+
+local function persist_later(cfg)
+    persist_later_cfg = cfg
+    persist_later_at = timeutil.now() + PERSIST_DELAY
+end
+
+local function flush_persist_later()
+    if persist_later_cfg and timeutil.now() >= persist_later_at then
+        local cfg = persist_later_cfg
+        persist_later_cfg = nil
+        persist(cfg)
     end
 end
 --------------------------------------------------------------------
@@ -278,7 +237,7 @@ local function save_layout(cfg, mode, win_snapshot)
         cfg.layout[mode].cols = sanitize_tre_cols(cfg.tre_col_w, mode)
     end
 
-    persist(cfg) -- << escribe settings.xml
+    persist(cfg)
 end
 
 local function load_layout(cfg, mode)
@@ -818,27 +777,8 @@ local function lost_name(l)
     return (it or s):gsub('%s+$', '')
 end
 
-local function is_ancient_beastcoin_name(name)
-    local s = norm(name or '')
-    if s == '' then
-        return false
-    end
-    return (s == 'ancient beastcoin')
-            or (s == 'anc. beastcoin')
-            or (s == 'anc beastcoin')
-            or (s == 'anct. beastcoin')
-            or (s == 'anct beastcoin')
-end
-
-local function is_cur(name)
-    local s = norm(name or '')
-    return (s:find('bronzepiece') ~= nil)
-            or (s:find('whiteshell') ~= nil)
-            or (s:find('byne bill') ~= nil)
-            or (s:find('silverpiece') ~= nil)
-            or (s:find('jadeshell') ~= nil)
-            or is_ancient_beastcoin_name(name)
-end
+local is_ancient_beastcoin_name = currency.is_beastcoin
+local is_cur = currency.is_cur
 
 local function is_dynamis_currency_name(name)
     local s = norm(name or '')
@@ -1283,22 +1223,8 @@ local function default_event_minutes(sess)
 end
 
 
-local function is_hundo(n)
-    local s = norm(n)
-    if s:find('byne bill') then
-        return s:find('^100 ') or s:find('one hundred')
-    end
-    if s:find('silverpiece') then
-        return s:find('montiont') or s:find('m%.')
-    end
-    if s:find('jadeshell') then
-        return s:find('lungo%-nango') or s:find('l%.')
-    end
-    return false
-end
-local function to_units(name, qty)
-    return is_hundo(name) and 100 * qty or qty
-end
+local is_hundo = currency.is_hundo
+local to_units = currency.to_units
 
 
 --------------------------------------------------------------------
@@ -1943,42 +1869,8 @@ end
 ----------------------------------------------------------------
 -- Canonical name for aggregation  (100‑piece y 1‑piece juntos)
 ----------------------------------------------------------------
-local function base_cur(name)
-    local s = norm(name)
-    if s:find('byne bill') then
-        return 'Byne Bill'          -- includes 100 Byne Bill
-    end
-    if s:find('whiteshell') then
-        return 'Whiteshell'         -- includes Lungo-Nango Jadeshell
-    end
-    if s:find('jadeshell') then
-        return 'Whiteshell'
-    end
-    if s:find('bronzepiece') then
-        return 'Bronzepiece'        -- includes Montiont Silverpiece
-    end
-    if s:find('silverpiece') then
-        return 'Bronzepiece'
-    end
-    return title(name)
-end
-
---------------------------------------------------------------
-----------------------------------------------------------------
--- Friendly label to mostrar en la tabla “Split”
-----------------------------------------------------------------
-local function display_cur(base)
-    if base == 'Bronzepiece' then
-        return 'Ordelle Bronzepiece'
-    end
-    if base == 'Whiteshell' then
-        return 'Tukuku Whiteshell'
-    end
-    if base == 'Byne Bill' then
-        return 'One Byne Bill'
-    end
-    return base
-end
+local base_cur = currency.base_cur
+local display_cur = currency.display_cur
 
 -- Formatea 1234567  →  1 234 567
 --------------------------------------------------------------
@@ -2019,6 +1911,8 @@ ui._draw_element_icon = draw_element_icon
 ui._draw_ultima_icon = draw_ultima_icon
 ui._draw_keyitem_status_icon = draw_keyitem_status_icon
 ui._draw_highwind_icon = draw_highwind_icon
+ui.persist_later = persist_later
+ui.flush_persist_later = flush_persist_later
 
 
 
@@ -2179,8 +2073,8 @@ local function draw_treasure_table (sess, C, cfg, event_id)
             cfg._tre_cols_mode = mode
             cfg.layout = cfg.layout or {}
             cfg.layout[mode] = cfg.layout[mode] or {}
-            cfg.layout[mode].cols = { table.unpack(cfg.tre_col_w) }
-            persist(cfg)
+            cfg.layout[mode].cols = { (table.unpack or unpack)(cfg.tre_col_w) }
+            persist_later(cfg)
         end
     end
 
@@ -2709,7 +2603,7 @@ local function draw_settings_panel(cfg, C, event_id, section)
     cfg.button_style = B
 
     if changed then
-        persist(cfg)
+        persist_later(cfg)
     end
 end
 
@@ -3111,7 +3005,7 @@ function ui.render(sess, cfg)
         local h_changed = (not ui.compact) and (win.h ~= wy)
         if win.x ~= px or win.y ~= py or win.w ~= wx or h_changed then
             cfg.layout[mode].window = { x = px, y = py, w = wx, h = wy }
-            persist(cfg)
+            ui.persist_later(cfg)
         end
     end
 

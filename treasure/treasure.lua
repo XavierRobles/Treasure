@@ -1,7 +1,7 @@
 --------------------------------------------------------------------------------
 -- Addon: Treasure
 -- Autor: Waky
--- Versión: 1.1.3
+-- Versión: 1.1.8
 -- Descripción:
 --   Registra en tiempo real todos los objetos en eventos y 
 -- los muestra en una interfaz personalizable
@@ -10,7 +10,7 @@
 addon = addon or {}
 addon.name = 'Treasure'
 addon.author = 'Waky'
-addon.version = '1.1.7'
+addon.version = '1.1.8'
 
 require('common')
 -- Refresh changed modules during addon reloads.
@@ -19,6 +19,9 @@ for module_name in pairs(package.loaded) do
     if module_name == 'ui' or module_name == 'ui_combat'
             or module_name == 'blue_learn_alert' or module_name == 'sound_volume'
             or module_name == 'parser' or module_name == 'key_items'
+            or module_name == 'store' or module_name == 'persist' or module_name == 'currency'
+            or module_name == 'bytes' or module_name == 'event_limbus' or module_name == 'event_router'
+            or module_name == 'event_dynamis'
             or module_name == 'ui_event_router' or module_name == 'ui_event_limbus'
             or module_name:match('^combat%.') then
         treasure_reload_modules[#treasure_reload_modules + 1] = module_name
@@ -44,31 +47,11 @@ local persistence = require('persist')
 local blue_learn_alert = require('blue_learn_alert')
 local sound_volume = require('sound_volume')
 local chatutil = require('chatutil')
+local currency = require('currency')
 local fs = ashita.fs
 local chat = require('chat')
 
 ------------------------------------------------------------------ utilidades
--- Serializar
-local function _dump_cfg(tbl, ind)
-    ind = ind or ''
-    local out = '{\n'
-    for k, v in pairs(tbl) do
-        if (type(k) ~= 'string' or k:sub(1, 1) ~= '_') and type(v) ~= 'function' then
-            out = out .. ind .. '  [' ..
-                    (type(k) == 'number' and k or string.format('%q', k)) .. '] = '
-            if type(v) == 'table' then
-                out = out .. _dump_cfg(v, ind .. '  ')
-            elseif type(v) == 'string' then
-                out = out .. string.format('%q', v)
-            else
-                out = out .. tostring(v)
-            end
-            out = out .. ',\n'
-        end
-    end
-    return out .. ind .. '}'
-end
-
 local function _clone_cfg(v)
     if type(v) ~= 'table' then
         return v
@@ -90,11 +73,6 @@ local DOT_SMALL    = string.char(0x81, 0x45) -- ・
 local session, idle_session, lastPool, lastSave = nil, nil, 0, 0
 local lastWeeklyTick = 0
 local cfg, lastPrefSave = nil, 0
-local lastLimbusPoolProbe = 0
-local limbusExitSeenAt = nil
-
-local LIMBUS_POST_EXIT_GRACE = 20
-local LIMBUS_POST_RUN_HOLD_SECONDS = 330
 
 local function print_local(msg)
     print(chat.header('Treasure'):append(chat.message(msg or '')))
@@ -140,7 +118,6 @@ end)
 
 local function close_active_session(reason)
     if not (session and session.is_event) then
-        limbusExitSeenAt = nil
         session = nil
         return
     end
@@ -153,142 +130,8 @@ local function close_active_session(reason)
         session.ended = true
         store.save(session, { force = true })
     end
-    limbusExitSeenAt = nil
     session = nil
 end
-
-local function count_live_pool_items(sess)
-    local pool = sess and sess.drops and sess.drops.pool_live
-    if type(pool) ~= 'table' then
-        return 0
-    end
-
-    local count = 0
-    for _, row in pairs(pool) do
-        if type(row) == 'table' and (tonumber(row.item_id) or 0) ~= 0 then
-            count = count + 1
-        end
-    end
-    return count
-end
-
-local function should_keep_limbus_session(sess, now_tick, refresh_pool, allow_grace, force_refresh)
-    if not (sess and sess.is_event and session_event_id(sess) == 'limbus') then
-        return false
-    end
-    if sess.limbus_run_started ~= true then
-        return false
-    end
-    if allow_grace == nil then
-        allow_grace = true
-    end
-
-    local now_os = os.time()
-    local ended = (sess.limbus_run_ended == true)
-    if not ended then
-        local lt = sess.limbus_timer or {}
-        local end_at = tonumber(lt.end_at)
-        local fallback_end = tonumber(lt.fallback_end_at)
-        if (end_at and end_at <= now_os) or (fallback_end and fallback_end <= now_os) then
-            ended = true
-            sess.limbus_run_ended = true
-            sess.limbus_run_ended_at = tonumber(sess.limbus_run_ended_at) or now_os
-        end
-    end
-    if not ended then
-        return false
-    end
-
-    local ended_at = tonumber(sess.limbus_run_ended_at) or now_os
-    if (now_os - ended_at) < LIMBUS_POST_RUN_HOLD_SECONDS then
-        if refresh_pool and (force_refresh or ((now_tick - lastLimbusPoolProbe) > 0.40)) then
-            parser.update_treasure_pool(sess)
-            lastLimbusPoolProbe = now_tick
-        end
-        limbusExitSeenAt = nil
-        return true
-    end
-
-    if refresh_pool and (force_refresh or ((now_tick - lastLimbusPoolProbe) > 0.40)) then
-        parser.update_treasure_pool(sess)
-        lastLimbusPoolProbe = now_tick
-    end
-
-    if count_live_pool_items(sess) > 0 then
-        limbusExitSeenAt = nil
-        return true
-    end
-
-    if not allow_grace then
-        limbusExitSeenAt = nil
-        return false
-    end
-
-    local seen_at = tonumber(limbusExitSeenAt)
-    if not seen_at then
-        limbusExitSeenAt = now_tick
-        return true
-    end
-
-    if (now_tick - seen_at) < LIMBUS_POST_EXIT_GRACE then
-        return true
-    end
-
-    limbusExitSeenAt = nil
-    return false
-end
-
-local function finalize_limbus_run(sess, reason)
-    if not (sess and sess.is_event and session_event_id(sess) == 'limbus') then
-        return
-    end
-    if not (sess.limbus_run_started == true and sess.limbus_run_ended == true) then
-        return
-    end
-
-    sess.ended = true
-    store.save(sess, { force = true, event_id = 'limbus' })
-
-    -- Keep the zone session alive, but reset to "waiting for next run".
-    sess.limbus_run_started = false
-    sess.limbus_run_ended = false
-    sess.limbus_run_ended_at = nil
-    sess.limbus_start_participants = {}
-    sess.limbus_start_participants_locked = false
-    sess.limbus_gate_ready = false
-    sess.limbus_gate_ready_until = nil
-    sess.limbus_gate_count = 0
-    sess.limbus_floor = 1
-    sess.limbus_floor_changes = 0
-    sess.limbus_floor_stats = {}
-    sess.limbus_path_id = ''
-    sess.limbus_path_label = ''
-    sess.limbus_max_floor = nil
-    sess.limbus_reward_chip = nil
-    sess.limbus_reward_chip_key = nil
-    sess.limbus_is_central = false
-    sess.limbus_central_kind = ''
-    sess.limbus_gunpod = nil
-    sess.limbus_transition_pending = false
-    sess.limbus_transition_pending_at = nil
-    sess.limbus_sw_day_element = nil
-    sess.limbus_sw_day_element_locked = false
-    sess.limbus_sw_day_element_count = 0
-    sess.limbus_sw_day_element_floor = nil
-    sess.limbus_sw_day_element_detected_at = nil
-    sess.limbus_sw_day_element_last_scan = 0
-    sess.limbus_sw_day_element_not_before = nil
-    sess.limbus_sw_day_element_candidate = nil
-    sess.limbus_sw_day_element_candidate_hits = 0
-    if sess.limbus_timer then
-        sess.limbus_timer.end_at = nil
-        sess.limbus_timer.fallback_end_at = nil
-        sess.limbus_timer.desynced = false
-        sess.limbus_timer.last_sync_at = nil
-    end
-    limbusExitSeenAt = nil
-end
-
 
 ------------------------------------------------------------------ party chat queue (rate limit)
 local party_chat_queue = {}
@@ -482,7 +325,6 @@ local function ensure_menu_hide_cfg(cfg)
         end
     end
 
-    -- Runtime metadata for UI; excluded from serialization by _dump_cfg.
     cfg._menu_hide_group_defs = MENU_HIDE_GROUP_DEFS
     return changed
 end
@@ -564,7 +406,7 @@ end
 
 ------------------------------------------------------------------ default cfg
 local DEFAULT_CONFIG = {
-    visible = true, theme = 'Default', alpha = 0.90, timeout = 30,
+    visible = true, theme = 'Default', alpha = 0.90,
     blue_magic_learn_alert = true,
     blue_magic_learn_volume = 100,
     menu_hide = {
@@ -745,7 +587,7 @@ local function save_character_settings(cfg)
     if dir and not fs.exists(dir) then
         fs.create_dir(dir)
     end
-    persistence.write_atomic(cfg._config_file, 'return ' .. _dump_cfg(cfg) .. '\n')
+    persistence.write_atomic(cfg._config_file, 'return ' .. persistence.dump_cfg(cfg) .. '\n')
 end
 
 ------------------------------------------------------------------ reset all
@@ -847,87 +689,11 @@ ashita.events.register('command', 'treasure_cmd', function(e)
         cfg = ensure_settings()
     end
 
-    local function norm(s)
-        return (s or ''):gsub('%c', ''):lower():gsub('%s+', ' ')
-                        :gsub('^%s+', ''):gsub('%s+$', '')
-    end
-
     local report_session = nil
     if session and session.is_event then
         report_session = session
     elseif ui.history_session and ui.history_session.is_event then
         report_session = ui.history_session
-    end
-
-    local function is_cur(name)
-        local s = norm(name or '')
-        local report_event = session_event_id(report_session)
-        if report_event == 'limbus' then
-            return s:find('ancient beastcoin', 1, true) ~= nil
-        end
-        return (s:find('bronzepiece') ~= nil)
-                or (s:find('whiteshell') ~= nil)
-                or (s:find('byne bill') ~= nil)
-                or (s:find('silverpiece') ~= nil)
-                or (s:find('jadeshell') ~= nil)
-    end
-
-    local function is_hundo(name)
-        local s = norm(name)
-        if s:find('byne bill') then
-            return s:find('^100 ') ~= nil or s:find('one hundred') ~= nil
-        end
-        if s:find('silverpiece') then
-            return s:find('montiont') ~= nil or s:find('m%.') ~= nil
-        end
-        if s:find('jadeshell') then
-            return s:find('lungo%-nango') ~= nil or s:find('l%.') ~= nil
-        end
-        return false
-    end
-
-    local function to_units(name, qty)
-        qty = tonumber(qty) or 0
-        return is_hundo(name) and (100 * qty) or qty
-    end
-
-    local function base_cur(name)
-        local s = norm(name)
-        if s:find('ancient beastcoin', 1, true) then
-            return 'Ancient Beastcoin'
-        end
-        if s:find('byne bill') then
-            return 'Byne Bill'
-        end
-        if s:find('whiteshell') then
-            return 'Whiteshell'
-        end
-        if s:find('jadeshell') then
-            return 'Whiteshell'
-        end
-        if s:find('bronzepiece') then
-            return 'Bronzepiece'
-        end
-        if s:find('silverpiece') then
-            return 'Bronzepiece'
-        end
-        return name or ''
-    end
-
-    local function display_cur(base)
-        if base == 'Ancient Beastcoin' then
-            return base, 'Beastcoin'
-        end
-        if base == 'Bronzepiece' then
-            return 'Ordelle Bronzepiece', 'Bronze'
-        end
-        if base == 'Whiteshell' then
-            return 'Tukuku Whiteshell', 'Tukus'
-        end
-        if base == 'Byne Bill' then
-            return 'One Byne Bill', 'Byne'
-        end
-        return base, base
     end
 
     local function chat_party(msg)
@@ -1025,9 +791,9 @@ ashita.events.register('command', 'treasure_cmd', function(e)
             for player, bag in pairs(byp) do
                 local agg = {}
                 for item, qty in pairs(bag or {}) do
-                    if is_cur(item) then
-                        local base = base_cur(item)
-                        agg[base] = (agg[base] or 0) + to_units(item, qty)
+                    if currency.is_cur(item) then
+                        local base = currency.base_cur(item)
+                        agg[base] = (agg[base] or 0) + currency.to_units(item, qty)
                     end
                 end
 
@@ -1035,7 +801,7 @@ ashita.events.register('command', 'treasure_cmd', function(e)
                 for _, base in ipairs(currency_order) do
                     local v = agg[base] or 0
                     if v > 0 then
-                        local _, short = display_cur(base)
+                        local short = currency.short_cur(base)
                         parts[#parts + 1] = string.format('%s%s%s%d', SEP, short, SEP, v)
                     end
                 end
@@ -1057,9 +823,9 @@ ashita.events.register('command', 'treasure_cmd', function(e)
         local total = 0
 
         for item, qty in pairs(report_session.drops.currency_total or {}) do
-            if is_cur(item) then
-                local base = base_cur(item)
-                local units = to_units(item, qty)
+            if currency.is_cur(item) then
+                local base = currency.base_cur(item)
+                local units = currency.to_units(item, qty)
                 agg[base] = (agg[base] or 0) + units
             end
         end
@@ -1067,7 +833,7 @@ ashita.events.register('command', 'treasure_cmd', function(e)
         for _, base in ipairs(currency_order) do
             local v = agg[base] or 0
             if v > 0 then
-                local _, short = display_cur(base)
+                local short = currency.short_cur(base)
                 chat_party(string.format('%s%s%s %s %d', SEP, short, SEP, STAR_WHITE, v))
                 total = total + v
             end
@@ -1329,8 +1095,6 @@ ashita.events.register('d3d_present', 'treasure_present', function()
                     print(chat.header('Treasure'):append(chat.message(banner)))
                 end
             end
-        elseif session_event_id(session) == 'limbus' then
-            limbusExitSeenAt = nil
         end
     else
         -- Outside known event zones: close the active event session as soon as
@@ -1354,11 +1118,6 @@ ashita.events.register('d3d_present', 'treasure_present', function()
     if (now_tick - lastPool) > 0.5 then
         if draw_session == session or draw_session == idle_session then
             parser.update_treasure_pool(draw_session)
-        end
-        if session and session.is_event and session_event_id(session) == 'limbus' then
-            if count_live_pool_items(session) > 0 then
-                limbusExitSeenAt = nil
-            end
         end
         lastPool = now_tick
     end
@@ -1417,10 +1176,9 @@ ashita.events.register('d3d_present', 'treasure_present', function()
             end
             lastSave = now_tick
         end
-        if session.paused and (os.time() - session.paused) > (cfg.timeout or 30) * 60 then
-            close_active_session('timeout')
-        end
     end
+    store.flush_pending()
+    ui.flush_persist_later()
 
     if ui.compact ~= (cfg.default_mode ~= 'full') and (now_tick - lastPrefSave) > 1 then
         present_stage = 'preference_persist'
@@ -1431,43 +1189,12 @@ ashita.events.register('d3d_present', 'treasure_present', function()
     present_stage = 'idle'
 end)
 
------------------------------------------------------------------- zone salida
-ashita.events.register('zone_change', 'treasure_zone', function()
-    if session and session.is_event and session_event_id(session) == 'limbus' then
-        local zid = AshitaCore:GetMemoryManager():GetParty():GetMemberZone(0)
-        local next_event = event_router.match_zone(zid)
-        local still_limbus = (next_event == 'limbus')
-        if still_limbus then
-            limbusExitSeenAt = nil
-            return
-        end
-    end
-    close_active_session('zone_change')
-end)
-
 ------------------------------------------------------------------ texto chat
 -- Keep this handler before treasure_text. The 0x028 packet must reach the
 -- client for floating text; its native chat line is blocked here. Changes
 -- require an in-game test for floating text, parsed chat and no original line.
 ashita.events.register('text_in', 'treasure_combat_suppress', function(e)
-    if not combat.is_replacing_chat() then return end
-    local block_modes = {
-        [20]=true,[21]=true,[22]=true,[23]=true,[24]=true,[25]=true,[26]=true,[27]=true,
-        [28]=true,[29]=true,[30]=true,[31]=true,[32]=true,[33]=true,[34]=true,[35]=true,
-        [40]=true,[41]=true,[42]=true,[43]=true,[56]=true,[57]=true,[59]=true,[60]=true,
-        [61]=true,[63]=true,[104]=true,[109]=true,[114]=true,[162]=true,[163]=true,
-        [164]=true,[165]=true,[181]=true,[185]=true,[186]=true,[187]=true,[188]=true,
-    }
-    if not block_modes[tonumber(e.mode)] or e.injected == true then return end
-    local message = e.message
-    if type(message) ~= 'string' or message:sub(-2) ~= string.char(0x7F, 0x31) then return end
-    local has_1e = message:find(string.char(0x1E), 1, true) ~= nil
-    local has_1f = message:find(string.char(0x1F), 1, true) ~= nil
-    if not has_1e and not has_1f then
-        e.blocked = true
-    elseif has_1e then
-        e.blocked = true
-    end
+    combat.should_block_native_text(e)
 end)
 
 ashita.events.register('text_in', 'treasure_text', function(e)
@@ -1482,7 +1209,8 @@ ashita.events.register('text_in', 'treasure_text', function(e)
         local candidates = { original_message, e.message_modified }
         local seen = {}
         for _, candidate in ipairs(candidates) do
-            if type(candidate) == 'string' and not seen[candidate] then
+            if type(candidate) == 'string' and not seen[candidate]
+                    and candidate:find('learns', 1, true) then
                 seen[candidate] = true
                 local learned_name = blue_learn_alert.learned_spell_from_text(candidate, player_name)
                 if learned_name == nil then

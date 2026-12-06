@@ -508,7 +508,7 @@ function formatter.format(event, cfg, action_name)
         return {}
     end
 
-    if event.kind == 'cast_start' or event.kind == 'ability_ready' then
+    if event.kind == 'cast_start' or event.kind == 'ability_ready' or event.kind == 'item_ready' then
         local target = event.targets and event.targets[1]
         local show_cast = event.kind ~= 'cast_start' or not cfg.filters or cfg.filters.casts ~= false
         if target and target.replace_original ~= false and show_cast

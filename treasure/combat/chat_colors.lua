@@ -112,6 +112,29 @@ local function entity_label(entity, display)
     return label
 end
 
+local function color_item_name(line, event, action_name, state, cfg, decoration, marks, display)
+    local name = tostring(action_name or '')
+    if name == '' then return line end
+    local actor = entity_label(event.actor, display)
+    if marks and decoration.actor == true then actor = marks[1] .. actor .. marks[2] end
+    local item_marks = marks and decoration.action == true and marks
+    local label = item_marks and (item_marks[1] .. name .. item_marks[2]) or name
+    for _, separator in ipairs({ ': ', ' prepares ', ' casts ' }) do
+        local prefix = actor .. separator
+        local last = #prefix + #label
+        if line:sub(1, last) == prefix .. label then
+            local rest = line:sub(last + 1)
+            if rest:sub(1, 2) == ': ' or rest:sub(1, 4) == ' -> ' or rest:sub(1, 4) == ' on ' then
+                local token = item_marks
+                        and color_decoration(label, name, item_marks, state, cfg.decoration_action, cfg.item, 1)
+                        or add_token(state, name, cfg.item)
+                return prefix .. token .. rest
+            end
+        end
+    end
+    return line
+end
+
 function chat_colors.colorize(line, event, cfg, action_name, decoration, display)
     if type(line) ~= 'string' or type(cfg) ~= 'table' or cfg.enabled == false then
         return line
@@ -119,12 +142,17 @@ function chat_colors.colorize(line, event, cfg, action_name, decoration, display
     local state = { count = 0, values = {} }
 
     local marks = DECORATION[decoration and decoration.style]
+    local category = event and event.action and event.action.category
+    local is_item = category == 'item' or category == 'item_ready'
+    if is_item then
+        line = color_item_name(line, event, action_name, state, cfg, decoration, marks, display)
+    end
     if marks then
         if decoration.actor == true then
             line = color_decoration(line, entity_label(event and event.actor, display), marks, state,
                     cfg.decoration_actor, entity_color(cfg, event and event.actor), 1)
         end
-        if decoration.action == true then
+        if decoration.action == true and not is_item then
             line = color_decoration(line, action_name, marks, state, cfg.decoration_action, cfg.action)
         end
         for _, target in ipairs((event and event.targets) or {}) do
@@ -171,7 +199,7 @@ function chat_colors.colorize(line, event, cfg, action_name, decoration, display
     end
 
     local action = tostring(action_name or '')
-    if action ~= '' and entry_enabled(cfg.action) then
+    if not is_item and action ~= '' and entry_enabled(cfg.action) then
         line = line:gsub(escape_pattern(action), function(text)
             return add_token(state, text, cfg.action)
         end)
