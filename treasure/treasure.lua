@@ -1,7 +1,7 @@
 --------------------------------------------------------------------------------
 -- Addon: Treasure
 -- Autor: Waky
--- Versión: 1.1.8
+-- Versión: 1.1.9
 -- Descripción:
 --   Registra en tiempo real todos los objetos en eventos y 
 -- los muestra en una interfaz personalizable
@@ -10,7 +10,7 @@
 addon = addon or {}
 addon.name = 'Treasure'
 addon.author = 'Waky'
-addon.version = '1.1.8'
+addon.version = '1.1.9'
 
 require('common')
 -- Refresh changed modules during addon reloads.
@@ -1194,7 +1194,24 @@ end)
 -- client for floating text; its native chat line is blocked here. Changes
 -- require an in-game test for floating text, parsed chat and no original line.
 ashita.events.register('text_in', 'treasure_combat_suppress', function(e)
-    combat.should_block_native_text(e)
+    if not combat.is_replacing_chat() then return end
+    local block_modes = {
+        [20]=true,[21]=true,[22]=true,[23]=true,[24]=true,[25]=true,[26]=true,[27]=true,
+        [28]=true,[29]=true,[30]=true,[31]=true,[32]=true,[33]=true,[34]=true,[35]=true,
+        [40]=true,[41]=true,[42]=true,[43]=true,[56]=true,[57]=true,[59]=true,[60]=true,
+        [61]=true,[63]=true,[104]=true,[109]=true,[114]=true,[162]=true,[163]=true,
+        [164]=true,[165]=true,[181]=true,[185]=true,[186]=true,[187]=true,[188]=true,
+    }
+    if not block_modes[tonumber(e.mode)] or e.injected == true then return end
+    local message = e.message
+    if type(message) ~= 'string' or message:sub(-2) ~= string.char(0x7F, 0x31) then return end
+    local has_1e = message:find(string.char(0x1E), 1, true) ~= nil
+    local has_1f = message:find(string.char(0x1F), 1, true) ~= nil
+    if not has_1e and not has_1f then
+        e.blocked = true
+    elseif has_1e then
+        e.blocked = true
+    end
 end)
 
 ashita.events.register('text_in', 'treasure_text', function(e)

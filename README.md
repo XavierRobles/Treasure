@@ -1,6 +1,6 @@
 # Treasure <img width="60" height="60" alt="cofre" src="https://github.com/user-attachments/assets/397760bf-2181-40d5-b9db-a3e67a5f5c11" />
 
-**Version:** 1.1.8\
+**Version:** 1.1.9\
 **Author:** Waky  
 **License:** GNU General Public License v3  
 **Link:** <https://github.com/XavierRobles/treasure>
@@ -38,6 +38,14 @@ When enabled, Treasure replaces the game's combat chat with condensed, easier-to
 Turning the Combat Log off immediately restores the original game combat chat. Everything runs locally on your PC: no combat messages or settings are ever sent to the server.
 
 ## 📌 Changelog
+### v1.1.9 (English)
+
+- Fixed an error in the **Combat Log** that showed duplicate combat messages.
+
+### v1.1.9 (Español)
+
+- Corregido un error del **Combat Log** que mostraba mensajes de combate duplicados.
+
 ### v1.1.8 (English)
 
 - Item names now appear in light green in the **Combat Log** when an item is prepared or used. You can change or turn off the color under **Colors → Item names**.
